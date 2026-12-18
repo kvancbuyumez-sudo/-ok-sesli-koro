@@ -1,0 +1,348 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized choir teacher/administrator account.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "fullName", "role", "createdAt"]
+    },
+    "Song": {
+      "title": "Song",
+      "description": "Two-voice choir repertoire item with structured lyrics, audio links, and sheet music.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "composer": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tempoOrKey": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lyricsBlocks": {
+          "type": "array",
+          "description": "Structured voice-part lyric blocks (1. Ses, 2. Ses, Ortak)."
+        },
+        "voice1Url": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "voice2Url": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "karaokeUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "sheetMusicUrl": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "sheetMusicType": {
+          "type": "string",
+          "enum": ["none", "image", "pdf", "link"]
+        },
+        "sheetMusicName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "composer",
+        "tempoOrKey",
+        "lyricsBlocks",
+        "voice1Url",
+        "voice2Url",
+        "karaokeUrl",
+        "sheetMusicUrl",
+        "sheetMusicType",
+        "sheetMusicName",
+        "published",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Registered choir student profile with isolated PII (phone) and hashed password.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "schoolNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 32
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Kız", "Erkek"]
+        },
+        "voiceGroup": {
+          "type": "string",
+          "enum": ["1. Ses", "2. Ses"]
+        },
+        "passwordHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "passwordSalt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "fullName",
+        "schoolNumber",
+        "phone",
+        "className",
+        "gender",
+        "voiceGroup",
+        "passwordHash",
+        "passwordSalt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AttendanceDate": {
+      "title": "AttendanceDate",
+      "description": "Parent document for a choir rehearsal date.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["date", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AttendanceEntry": {
+      "title": "AttendanceEntry",
+      "description": "Individual student attendance status (Var/Yok) for a given rehearsal date.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "voiceGroup": {
+          "type": "string",
+          "enum": ["1. Ses", "2. Ses"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Var", "Yok"]
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "date",
+        "studentId",
+        "voiceGroup",
+        "status",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Teacher-authored choir notice pinned for students.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "body", "pinned", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SongReadiness": {
+      "title": "SongReadiness",
+      "description": "Student practiced/ready status per song without exposing PII.",
+      "type": "object",
+      "properties": {
+        "songId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "voiceGroup": {
+          "type": "string",
+          "enum": ["1. Ses", "2. Ses"]
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["songId", "studentId", "ownerUid", "voiceGroup", "ready", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role directory keyed by Firebase Auth UID."
+    },
+    "/songs/{songId}": {
+      "schema": { "$ref": "#/entities/Song" },
+      "description": "Choir repertoire songs, structured voice-part lyrics, practice audio URLs, and sheet music."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Registered choir students with strict owner/admin PII isolation."
+    },
+    "/attendance/{dateId}": {
+      "schema": { "$ref": "#/entities/AttendanceDate" },
+      "description": "Rehearsal attendance session dates."
+    },
+    "/attendance/{dateId}/entries/{studentId}": {
+      "schema": { "$ref": "#/entities/AttendanceEntry" },
+      "description": "Per-student attendance toggle (Var / Yok) for a specific date."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Pinned choir announcements authored by the teacher."
+    },
+    "/songReadiness/{entryId}": {
+      "schema": { "$ref": "#/entities/SongReadiness" },
+      "description": "Per-student song readiness flag for teacher dashboard counts."
+    }
+  }
+}
