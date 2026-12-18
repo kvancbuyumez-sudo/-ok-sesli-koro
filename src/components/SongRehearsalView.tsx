@@ -5,6 +5,8 @@ import {
   Circle,
   ExternalLink,
   FileText,
+  Maximize2,
+  Minimize2,
   Minus,
   Moon,
   Plus,
@@ -50,6 +52,11 @@ export const SongRehearsalView: React.FC<SongRehearsalViewProps> = ({
   // Stage / Dark Mode for rehearsal halls & concerts
   const [stageMode, setStageMode] = useState(false);
 
+  // Fullscreen Lyrics Mode ("Sözlerin üzerine basınca tam ekran")
+  const [lyricsFullscreen, setLyricsFullscreen] = useState(false);
+  const fullscreenContainerRef = useRef<HTMLDivElement | null>(null);
+  const enteredNativeFullscreenRef = useRef(false);
+
   // Screen Wake Lock ("Ekranı Açık Tut")
   const [wakeLockEnabled, setWakeLockEnabled] = useState(false);
   const [wakeLockActive, setWakeLockActive] = useState(false);
@@ -61,6 +68,70 @@ export const SongRehearsalView: React.FC<SongRehearsalViewProps> = ({
   useEffect(() => {
     setEmphasisMode(studentVoiceGroup ? 'highlight' : 'equal');
   }, [studentVoiceGroup]);
+
+  useEffect(() => {
+    if (!lyricsFullscreen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLyricsFullscreen(false);
+        enteredNativeFullscreenRef.current = false;
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement && enteredNativeFullscreenRef.current) {
+        enteredNativeFullscreenRef.current = false;
+        setLyricsFullscreen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    };
+  }, [lyricsFullscreen]);
+
+  const openLyricsFullscreen = () => {
+    const selectedText = window.getSelection?.()?.toString();
+    if (selectedText && selectedText.trim().length > 0) return;
+
+    setLyricsFullscreen(true);
+    try {
+      const target = document.documentElement;
+      if (target && typeof target.requestFullscreen === 'function' && !document.fullscreenElement) {
+        target
+          .requestFullscreen()
+          .then(() => {
+            enteredNativeFullscreenRef.current = true;
+          })
+          .catch(() => {
+            enteredNativeFullscreenRef.current = false;
+          });
+      }
+    } catch {
+      enteredNativeFullscreenRef.current = false;
+    }
+  };
+
+  const closeLyricsFullscreen = () => {
+    enteredNativeFullscreenRef.current = false;
+    setLyricsFullscreen(false);
+    try {
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -539,8 +610,8 @@ export const SongRehearsalView: React.FC<SongRehearsalViewProps> = ({
               </h2>
               <p className={`text-xs mt-0.5 ${stageMode ? 'text-zinc-400' : 'text-slate-500'}`}>
                 {stageMode
-                  ? 'Mavi: 1. Ses · Kırmızı: 2. Ses · Altın: Ortak · Hizalı partisyon görünümü'
-                  : 'Lacivert: 1. Ses · Kırmızı: 2. Ses · Altın: Ortak · Hizalı partisyon görünümü'}
+                  ? 'Mavi: 1. Ses · Kırmızı: 2. Ses · Altın: Ortak · Tam ekran için sözlere dokunun'
+                  : 'Lacivert: 1. Ses · Kırmızı: 2. Ses · Altın: Ortak · Tam ekran için sözlere dokunun'}
               </p>
             </div>
 
@@ -633,10 +704,26 @@ export const SongRehearsalView: React.FC<SongRehearsalViewProps> = ({
                   </span>
                 </button>
               </div>
+
+              {displayItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openLyricsFullscreen}
+                  className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                    stageMode
+                      ? 'border-zinc-700 bg-zinc-900 text-white hover:bg-zinc-800'
+                      : 'border-[#0B2545]/25 bg-[#0B2545]/5 text-[#0B2545] hover:bg-[#0B2545]/10'
+                  }`}
+                  aria-label="Sözleri tam ekran aç"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>Tam Ekran</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Sequential Stacked Score Blocks */}
+          {/* Sequential Stacked Score Blocks (tap/click to enter Fullscreen) */}
           {displayItems.length === 0 ? (
             <p
               className={`text-sm py-6 text-center ${
@@ -646,7 +733,11 @@ export const SongRehearsalView: React.FC<SongRehearsalViewProps> = ({
               Bu eser için henüz söz bloğu eklenmemiş.
             </p>
           ) : (
-            <div className="space-y-4">
+            <div
+              onClick={openLyricsFullscreen}
+              title="Tam ekran görünüm için tıklayın / dokunun"
+              className="space-y-4 cursor-pointer rounded-xl transition hover:ring-2 hover:ring-[#0B2545]/15"
+            >
               {displayItems.map((item) => (
                 <React.Fragment key={item.key}>
                   {item.kind === 'duet'
@@ -759,6 +850,170 @@ export const SongRehearsalView: React.FC<SongRehearsalViewProps> = ({
           </section>
         )}
       </div>
+
+      {/* Fullscreen Lyrics Reader Overlay */}
+      {lyricsFullscreen && (
+        <div
+          ref={fullscreenContainerRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${song.title} tam ekran sözler`}
+          className={`fixed inset-0 z-50 flex flex-col no-print ${
+            stageMode ? 'bg-black text-white' : 'bg-[#F8FAFC] text-slate-900'
+          }`}
+        >
+          {/* Compact Fullscreen Top Bar */}
+          <div
+            className={`shrink-0 border-b px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
+              stageMode ? 'border-zinc-800 bg-zinc-950' : 'border-slate-200 bg-white'
+            }`}
+          >
+            <div className="min-w-0 flex items-center gap-2.5">
+              <h2
+                className={`text-sm sm:text-base font-bold font-display truncate ${
+                  stageMode ? 'text-white' : 'text-[#0B2545]'
+                }`}
+              >
+                {song.title}
+              </h2>
+              {studentVoiceGroup && (
+                <span
+                  className={`hidden sm:inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0 ${
+                    studentVoiceGroup === '1. Ses'
+                      ? 'bg-[#0B2545] text-white'
+                      : 'bg-[#C8102E] text-white'
+                  }`}
+                >
+                  {studentVoiceGroup}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              {studentVoiceGroup && (
+                <div
+                  className={`inline-flex items-center rounded-xl border p-0.5 ${
+                    stageMode ? 'border-zinc-700 bg-zinc-900' : 'border-slate-200 bg-slate-100'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setEmphasisMode('equal')}
+                    className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
+                      emphasisMode === 'equal'
+                        ? stageMode
+                          ? 'bg-zinc-800 text-white shadow-sm'
+                          : 'bg-[#0B2545] text-white shadow-sm'
+                        : stageMode
+                          ? 'text-zinc-400 hover:text-white'
+                          : 'text-slate-600 hover:text-[#0B2545]'
+                    }`}
+                  >
+                    Eşit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEmphasisMode('highlight')}
+                    className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
+                      emphasisMode === 'highlight'
+                        ? stageMode
+                          ? 'bg-zinc-800 text-white shadow-sm'
+                          : 'bg-[#0B2545] text-white shadow-sm'
+                        : stageMode
+                          ? 'text-zinc-400 hover:text-white'
+                          : 'text-slate-600 hover:text-[#0B2545]'
+                    }`}
+                  >
+                    Sesimi Vurgula
+                  </button>
+                </div>
+              )}
+
+              <div
+                className={`inline-flex items-center rounded-xl border p-0.5 ${
+                  stageMode ? 'border-zinc-700 bg-zinc-900' : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setFontIdx((i) => Math.max(0, i - 1))}
+                  disabled={fontIdx === 0}
+                  className={`min-h-[36px] min-w-[38px] flex items-center justify-center rounded-lg text-xs font-bold disabled:opacity-40 transition ${
+                    stageMode ? 'text-white hover:bg-zinc-800' : 'text-slate-700 hover:bg-white'
+                  }`}
+                  aria-label="Yazıyı küçült"
+                >
+                  A-
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFontIdx((i) => Math.min(FONT_STEPS.length - 1, i + 1))}
+                  disabled={fontIdx === FONT_STEPS.length - 1}
+                  className={`min-h-[36px] min-w-[38px] flex items-center justify-center rounded-lg text-xs font-bold disabled:opacity-40 transition ${
+                    stageMode ? 'text-white hover:bg-zinc-800' : 'text-slate-700 hover:bg-white'
+                  }`}
+                  aria-label="Yazıyı büyüt"
+                >
+                  A+
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setStageMode((v) => !v)}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                  stageMode
+                    ? 'border-amber-400 bg-amber-500 text-black hover:bg-amber-400'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+                aria-label={stageMode ? 'Normal Görünüm' : 'Sahne Modu'}
+              >
+                {stageMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                <span className="hidden sm:inline">{stageMode ? 'Normal' : 'Sahne'}</span>
+              </button>
+
+              {wakeLockSupported && (
+                <button
+                  type="button"
+                  onClick={() => setWakeLockEnabled((v) => !v)}
+                  className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
+                    wakeLockEnabled
+                      ? 'border-emerald-500 bg-emerald-600 text-white'
+                      : stageMode
+                        ? 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                  }`}
+                  title="Ekranı Açık Tut"
+                >
+                  <Smartphone className="w-4 h-4" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={closeLyricsFullscreen}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#C8102E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#A60D26] transition whitespace-nowrap"
+              >
+                <Minimize2 className="w-4 h-4" />
+                <span>Tam Ekrandan Çık</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Scrollable Fullscreen Lyrics Body */}
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 pb-safe">
+            <div className="max-w-6xl mx-auto space-y-4">
+              {displayItems.map((item) => (
+                <React.Fragment key={item.key}>
+                  {item.kind === 'duet'
+                    ? renderDuetScoreCard(item.voice1, item.voice2)
+                    : renderSingleBlock(item.block)}
+                </React.Fragment>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
