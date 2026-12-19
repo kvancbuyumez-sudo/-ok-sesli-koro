@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarCheck,
@@ -74,6 +74,8 @@ export const AdminDashboard: React.FC = () => {
   // In-app delete confirmation modal state (replaces window.confirm)
   const [deleteTarget, setDeleteTarget] = useState<DeleteConfirmTarget | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const deleteAttemptRef = useRef(0);
 
   // Announcement form state
   const [editingAnn, setEditingAnn] = useState<Announcement | null>(null);
@@ -286,8 +288,17 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const closeDeleteModal = () => {
+    deleteAttemptRef.current += 1;
+    setDeleteTarget(null);
+    setDeleteError('');
+    setDeletingBusy(false);
+  };
+
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deletingBusy) return;
+    const attemptId = ++deleteAttemptRef.current;
+    setDeleteError('');
     setDeletingBusy(true);
     try {
       if (deleteTarget.kind === 'song') {
@@ -297,12 +308,21 @@ export const AdminDashboard: React.FC = () => {
       } else {
         await deleteAttendanceSession(deleteTarget.id);
       }
+      if (deleteAttemptRef.current !== attemptId) return;
       setDeleteTarget(null);
-    } catch {
-      // Context already shows toast warning/error; close modal so user sees toast & Google sign-in prompt
-      setDeleteTarget(null);
+      setDeleteError('');
+    } catch (err) {
+      if (deleteAttemptRef.current !== attemptId) return;
+      // Keep modal open and show clear Turkish error message so user understands what happened
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : 'Silme işlemi sırasında beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.'
+      );
     } finally {
-      setDeletingBusy(false);
+      if (deleteAttemptRef.current === attemptId) {
+        setDeletingBusy(false);
+      }
     }
   };
 
@@ -394,6 +414,9 @@ export const AdminDashboard: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeDeleteModal();
+          }}
         >
           <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
             <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto sm:hidden" />
@@ -401,7 +424,7 @@ export const AdminDashboard: React.FC = () => {
               <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 id="delete-modal-title" className="text-lg font-bold text-slate-900 font-display">
                   {deleteTarget.kind === 'song'
                     ? 'Eseri Sil'
@@ -416,11 +439,19 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
+            {deleteError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-900 leading-relaxed"
+              >
+                {deleteError}
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setDeleteTarget(null)}
-                disabled={deletingBusy}
+                onClick={closeDeleteModal}
                 className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
               >
                 Vazgeç
@@ -431,7 +462,7 @@ export const AdminDashboard: React.FC = () => {
                 disabled={deletingBusy}
                 className="min-h-[44px] rounded-xl bg-[#C8102E] px-5 py-2 text-sm font-semibold text-white hover:bg-[#A60D26] transition disabled:opacity-50"
               >
-                {deletingBusy ? 'Siliniyor...' : 'Evet, Sil'}
+                {deletingBusy ? 'Siliniyor...' : deleteError ? 'Tekrar Dene' : 'Evet, Sil'}
               </button>
             </div>
           </div>

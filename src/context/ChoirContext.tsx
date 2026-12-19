@@ -207,6 +207,58 @@ function makeDocId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${rand}`;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms = 8000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      const err = new Error('Firestore yanıt vermedi (zaman aşımı).');
+      (err as { code?: string }).code = 'deadline-exceeded';
+      reject(err);
+    }, ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function isFirestoreNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: unknown }).code || '').toLowerCase();
+  const msg = String((error as { message?: unknown }).message || '').toLowerCase();
+  return (
+    code === 'not-found' ||
+    msg.includes('no document to update') ||
+    msg.includes('not-found') ||
+    msg.includes('document was not found')
+  );
+}
+
+function getTurkishDeleteError(error: unknown, itemName: string): string {
+  const code = String((error as { code?: unknown })?.code || '').toLowerCase();
+  const msg = String((error as { message?: unknown })?.message || '').toLowerCase();
+
+  if (code === 'permission-denied' || msg.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+    return `${itemName} silinemedi: Yetki hatası (permission-denied). Google Yönetici hesabıyla (${BOOTSTRAPPED_ADMIN_EMAIL}) giriş yaptığınızdan ve firestore.rules kurallarının yayınlandığından emin olun.`;
+  }
+  if (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    msg.includes('offline') ||
+    msg.includes('network') ||
+    msg.includes('zaman aşımı') ||
+    msg.includes('unavailable')
+  ) {
+    return `${itemName} silinemedi: Sunucuya ulaşılamadı (ağ/bağlantı hatası). İnternet bağlantınızı ve Firebase yapılandırmasını kontrol edip tekrar deneyin.`;
+  }
+  return `${itemName} buluttan silinirken bir hata oluştu. Lütfen tekrar deneyin.`;
+}
+
 export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -1184,26 +1236,44 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const deleteSong = useCallback(
     async (songId: string) => {
-      if (isFirebaseConfigured && !isCloudAdmin) {
-        const msg = 'Buluttan silmek için Google Yönetici hesabıyla giriş yapmalısınız.';
+      const existsInCloud = cloudSongs === null || cloudSongs.some((s) => s.id === songId);
+      const isLocalOnlySong = cloudSongs !== null && !existsInCloud;
+
+      // Pure local/demo mode OR song doesn't exist in Firestore -> remove locally right away
+      if (!isFirebaseConfigured || isLocalOnlySong) {
+        setLocalSongs((prev) => prev.filter((s) => s.id !== songId));
+        setCloudSongs((prev) => (prev ? prev.filter((s) => s.id !== songId) : prev));
+        showToast('success', 'Eser silindi.');
+        return;
+      }
+
+      if (!isCloudAdmin) {
+        const msg = `Buluttan silmek için Google Yönetici hesabıyla (${BOOTSTRAPPED_ADMIN_EMAIL}) giriş yapmalısınız.`;
         showToast('warning', msg);
         throw new Error(msg);
       }
 
-      if (isFirebaseConfigured && isCloudAdmin) {
-        const path = `songs/${songId}`;
-        try {
-          await deleteDoc(doc(db, 'songs', songId));
-        } catch (error) {
-          showToast('error', 'Eser buluttan silinirken hata oluştu.');
-          handleFirestoreError(error, OperationType.DELETE, path);
+      try {
+        await withTimeout(deleteDoc(doc(db, 'songs', songId)), 8000);
+      } catch (error) {
+        if (isFirestoreNotFoundError(error)) {
+          // Document already removed on server -> clean up locally and close modal
+          setLocalSongs((prev) => prev.filter((s) => s.id !== songId));
+          setCloudSongs((prev) => (prev ? prev.filter((s) => s.id !== songId) : prev));
+          showToast('success', 'Eser silindi.');
+          return;
         }
+        const friendlyMsg = getTurkishDeleteError(error, 'Eser');
+        console.error('Eser silme hatası:', error);
+        showToast('error', friendlyMsg);
+        throw new Error(friendlyMsg);
       }
 
       setLocalSongs((prev) => prev.filter((s) => s.id !== songId));
+      setCloudSongs((prev) => (prev ? prev.filter((s) => s.id !== songId) : prev));
       showToast('success', 'Eser silindi.');
     },
-    [isCloudAdmin, showToast]
+    [cloudSongs, isCloudAdmin, showToast]
   );
 
   const seedDemoSongsToCloud = useCallback(async () => {
@@ -1367,26 +1437,43 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const deleteAnnouncement = useCallback(
     async (announcementId: string) => {
-      if (isFirebaseConfigured && !isCloudAdmin) {
-        const msg = 'Duyuruyu buluttan silmek için Google Yönetici hesabıyla giriş yapmalısınız.';
+      const existsInCloud =
+        cloudAnnouncements === null || cloudAnnouncements.some((a) => a.id === announcementId);
+      const isLocalOnly = cloudAnnouncements !== null && !existsInCloud;
+
+      if (!isFirebaseConfigured || isLocalOnly) {
+        setLocalAnnouncements((prev) => prev.filter((a) => a.id !== announcementId));
+        setCloudAnnouncements((prev) => (prev ? prev.filter((a) => a.id !== announcementId) : prev));
+        showToast('success', 'Duyuru silindi.');
+        return;
+      }
+
+      if (!isCloudAdmin) {
+        const msg = `Duyuruyu buluttan silmek için Google Yönetici hesabıyla (${BOOTSTRAPPED_ADMIN_EMAIL}) giriş yapmalısınız.`;
         showToast('warning', msg);
         throw new Error(msg);
       }
 
-      if (isFirebaseConfigured && isCloudAdmin) {
-        const path = `announcements/${announcementId}`;
-        try {
-          await deleteDoc(doc(db, 'announcements', announcementId));
-        } catch (error) {
-          showToast('error', 'Duyuru silinemedi.');
-          handleFirestoreError(error, OperationType.DELETE, path);
+      try {
+        await withTimeout(deleteDoc(doc(db, 'announcements', announcementId)), 8000);
+      } catch (error) {
+        if (isFirestoreNotFoundError(error)) {
+          setLocalAnnouncements((prev) => prev.filter((a) => a.id !== announcementId));
+          setCloudAnnouncements((prev) => (prev ? prev.filter((a) => a.id !== announcementId) : prev));
+          showToast('success', 'Duyuru silindi.');
+          return;
         }
+        const friendlyMsg = getTurkishDeleteError(error, 'Duyuru');
+        console.error('Duyuru silme hatası:', error);
+        showToast('error', friendlyMsg);
+        throw new Error(friendlyMsg);
       }
 
       setLocalAnnouncements((prev) => prev.filter((a) => a.id !== announcementId));
+      setCloudAnnouncements((prev) => (prev ? prev.filter((a) => a.id !== announcementId) : prev));
       showToast('success', 'Duyuru silindi.');
     },
-    [isCloudAdmin, showToast]
+    [cloudAnnouncements, isCloudAdmin, showToast]
   );
 
   const saveAttendanceSession = useCallback(
@@ -1520,29 +1607,46 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const deleteAttendanceSession = useCallback(
     async (dateStr: string) => {
-      if (isFirebaseConfigured && !isCloudAdmin) {
-        const msg = 'Yoklamayı buluttan silmek için Google Yönetici hesabıyla giriş yapmalısınız.';
+      const existsInCloud = cloudAttendanceRecords.some((r) => r.date === dateStr);
+      if (!isFirebaseConfigured || !existsInCloud) {
+        setLocalAttendanceRecords((prev) => prev.filter((r) => r.date !== dateStr));
+        setLocalAttendance((prev) => {
+          const next = { ...prev };
+          delete next[dateStr];
+          return next;
+        });
+        showToast('success', 'Yoklama kaydı silindi.');
+        return;
+      }
+
+      if (!isCloudAdmin) {
+        const msg = `Yoklamayı buluttan silmek için Google Yönetici hesabıyla (${BOOTSTRAPPED_ADMIN_EMAIL}) giriş yapmalısınız.`;
         showToast('warning', msg);
         throw new Error(msg);
       }
 
-      if (isFirebaseConfigured && isCloudAdmin) {
-        const path = `attendance/${dateStr}`;
-        try {
-          const entriesSnap = await getDocs(
+      try {
+        const entriesSnap = await withTimeout(
+          getDocs(
             query(collection(db, 'attendanceEntries'), where('date', '==', dateStr), limit(250))
-          );
-          const batch = writeBatch(db);
-          batch.delete(doc(db, 'attendance', dateStr));
-          entriesSnap.docs.forEach((d) => batch.delete(d.ref));
-          await batch.commit();
-        } catch (error) {
-          showToast('error', 'Yoklama kaydı silinemedi.');
-          handleFirestoreError(error, OperationType.DELETE, path);
+          ),
+          8000
+        );
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'attendance', dateStr));
+        entriesSnap.docs.forEach((d) => batch.delete(d.ref));
+        await withTimeout(batch.commit(), 8000);
+      } catch (error) {
+        if (!isFirestoreNotFoundError(error)) {
+          const friendlyMsg = getTurkishDeleteError(error, 'Yoklama kaydı');
+          console.error('Yoklama silme hatası:', error);
+          showToast('error', friendlyMsg);
+          throw new Error(friendlyMsg);
         }
       }
 
       setLocalAttendanceRecords((prev) => prev.filter((r) => r.date !== dateStr));
+      setCloudAttendanceRecords((prev) => prev.filter((r) => r.date !== dateStr));
       setLocalAttendance((prev) => {
         const next = { ...prev };
         delete next[dateStr];
@@ -1555,7 +1659,7 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       showToast('success', 'Yoklama kaydı silindi.');
     },
-    [isCloudAdmin, showToast]
+    [cloudAttendanceRecords, isCloudAdmin, showToast]
   );
 
   const toggleAttendance = useCallback(
