@@ -1,12 +1,12 @@
 {
-  "projectId": "thermal-gauge-47jcg",
-  "appId": "1:289532535269:web:549ef90365dee5985c8f0c",
-  "apiKey": "AIzaSyDjeH3LCWvF82s2t1XXnJYc6OlMN5SG-qU",
-  "authDomain": "thermal-gauge-47jcg.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-0ba738a9-4a8c-48ca-b078-3c467b972c43",
-  "storageBucket": "thermal-gauge-47jcg.firebasestorage.app",
-  "messagingSenderId": "289532535269",
-  "measurementId": "",
-  "oAuthClientId": "289532535269-su5rjlsblit1kpqmrtp4aqraqinbn8dv.apps.googleusercontent.com",
+  "projectId": "cokseslikoro-8f621",
+  "appId": "1:215601522543:web:6e9n6f0fec666c26c2ea9a",
+  "apiKey": "AIzaSyDTSWIEufJhhA2zN3v4G2D1rZ3J7ZZINQ0",
+  "authDomain": "cokseslikoro-8f621.firebaseapp.com",
+  "storageBucket": "cokseslikoro-8f621.firebasestorage.app",
+  "messagingSenderId": "215601522543",
+  "measurementId": "G-40X5GYCJK2",
+  "firestoreDatabaseId": "",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }
