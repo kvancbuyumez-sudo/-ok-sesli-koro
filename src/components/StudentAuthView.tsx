@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   CalendarCheck,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
@@ -9,7 +10,8 @@ import {
   UserCheck,
   UserPlus,
 } from 'lucide-react';
-import { useChoir } from '../context/ChoirContext';
+import { GoogleAuthError, useChoir } from '../context/ChoirContext';
+import { isFirebaseConfigured } from '../firebase';
 import { ATTENDANCE_STATUS_META, type Gender, type VoiceGroup } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 
@@ -490,6 +492,8 @@ export const StudentProfileView: React.FC = () => {
   const [passMsg, setPassMsg] = useState('');
   const [passErr, setPassErr] = useState('');
   const [syncingGoogle, setSyncingGoogle] = useState(false);
+  const [googleErr, setGoogleErr] = useState('');
+  const [googleNeedsNewTab, setGoogleNeedsNewTab] = useState(false);
 
   if (!studentSession) return null;
 
@@ -529,12 +533,19 @@ export const StudentProfileView: React.FC = () => {
 
   const handleGoogleSync = async () => {
     setProfileErr('');
+    setGoogleErr('');
+    setGoogleNeedsNewTab(false);
     setSyncingGoogle(true);
     try {
       await linkStudentWithGoogle();
       setProfileMsg('Profiliniz Google hesabınızla buluta senkronize edildi.');
     } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : 'Google bağlantısı başarısız.');
+      const msg = err instanceof Error ? err.message : 'Google bağlantısı başarısız.';
+      setGoogleErr(msg);
+      setProfileErr(msg);
+      if (err instanceof GoogleAuthError && err.needsNewTab) {
+        setGoogleNeedsNewTab(true);
+      }
     } finally {
       setSyncingGoogle(false);
     }
@@ -575,22 +586,44 @@ export const StudentProfileView: React.FC = () => {
       </div>
 
       {/* Cloud Sync Option */}
-      {isCloudConnected && !studentSession.syncedToCloud && (
-        <div className="rounded-2xl border border-[#0B2545]/20 bg-[#0B2545]/5 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-sm font-bold text-[#0B2545]">Bulut Yedekleme (Opsiyonel)</h2>
-            <p className="text-xs text-slate-700 mt-0.5">
-              Farklı cihazlardan da profilinize erişmek için Google hesabınızı bağlayabilirsiniz.
-            </p>
+      {isFirebaseConfigured && !studentSession.syncedToCloud && (
+        <div className="rounded-2xl border border-[#0B2545]/20 bg-[#0B2545]/5 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-bold text-[#0B2545]">Bulut Yedekleme (Opsiyonel)</h2>
+              <p className="text-xs text-slate-700 mt-0.5">
+                Farklı cihazlardan da profilinize erişmek için Google hesabınızı bağlayabilirsiniz.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleGoogleSync}
+              disabled={syncingGoogle}
+              className="min-h-[44px] shrink-0 rounded-xl bg-[#0B2545] px-4 py-2 text-xs font-semibold text-white hover:bg-[#002855] transition disabled:opacity-50"
+            >
+              {syncingGoogle ? 'Bağlanıyor...' : 'Google Hesabı ile Eşitle'}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleGoogleSync}
-            disabled={syncingGoogle}
-            className="min-h-[44px] shrink-0 rounded-xl bg-[#0B2545] px-4 py-2 text-xs font-semibold text-white hover:bg-[#002855] transition disabled:opacity-50"
-          >
-            {syncingGoogle ? 'Bağlanıyor...' : 'Google Hesabı ile Eşitle'}
-          </button>
+
+          {googleErr && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs sm:text-sm text-rose-900 space-y-2.5"
+            >
+              <p className="leading-relaxed">{googleErr}</p>
+              {googleNeedsNewTab && typeof window !== 'undefined' && (
+                <a
+                  href={window.location.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-[#0B2545] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#002855] transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>Uygulamayı Yeni Sekmede Aç</span>
+                </a>
+              )}
+            </div>
+          )}
         </div>
       )}
 

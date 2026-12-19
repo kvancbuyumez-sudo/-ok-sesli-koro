@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -75,7 +77,73 @@ const STORAGE_KEYS = {
   LOCAL_ATTENDANCE_RECORDS: 'koroportali_attendance_records_v2',
   ADMIN_PIN_CRED: 'koroportali_admin_pin_v1',
   ADMIN_UNLOCKED: 'koroportali_admin_unlocked_v1',
+  PENDING_REDIRECT_ROLE: 'koroportali_pending_google_redirect_v1',
 };
+
+export class GoogleAuthError extends Error {
+  needsNewTab: boolean;
+  constructor(message: string, needsNewTab = false) {
+    super(message);
+    this.name = 'GoogleAuthError';
+    this.needsNewTab = needsNewTab;
+  }
+}
+
+function isEmbeddedIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function isPopupBlockedOrUnsupported(error: unknown): boolean {
+  const code = String((error as { code?: unknown })?.code || '').toLowerCase();
+  const msg = String((error as { message?: unknown })?.message || '').toLowerCase();
+  return (
+    code === 'auth/popup-blocked' ||
+    code === 'auth/operation-not-supported-in-this-environment' ||
+    code === 'auth/web-storage-unsupported' ||
+    msg.includes('popup-blocked') ||
+    msg.includes('blocked') ||
+    msg.includes('cross-origin')
+  );
+}
+
+function translateGoogleAuthError(error: unknown): GoogleAuthError {
+  if (error instanceof GoogleAuthError) return error;
+  const code = String((error as { code?: unknown })?.code || '').toLowerCase();
+  const rawMsg = error instanceof Error ? error.message : String(error);
+
+  if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+    return new GoogleAuthError(
+      'Google ile giriş penceresi tarayıcı veya önizleme penceresi (iframe) tarafından engellendi. Google ile giriş için uygulamayı yeni sekmede açın.',
+      true
+    );
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return new GoogleAuthError(
+      'Google giriş penceresi tamamlanmadan kapatıldı. Önizleme penceresi engelliyorsa uygulamayı yeni sekmede açarak tekrar deneyin.',
+      isEmbeddedIframe()
+    );
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return new GoogleAuthError(
+      `Bu alan adı (${window.location.hostname}) Firebase Authentication yetkili alan adları listesinde yok. Firebase Console > Authentication > Settings > Authorized domains bölümüne ekleyin.`,
+      false
+    );
+  }
+  if (code === 'auth/network-request-failed') {
+    return new GoogleAuthError(
+      'Ağ bağlantı hatası nedeniyle Google girişi yapılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.',
+      false
+    );
+  }
+  return new GoogleAuthError(
+    rawMsg ? `Google ile giriş başarısız: ${rawMsg}` : 'Google ile giriş yapılamadı. Lütfen tekrar deneyin.',
+    isEmbeddedIframe()
+  );
+}
 
 interface AdminPinCredential {
   hash: string;
@@ -394,7 +462,7 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [localAttendanceRecords]);
 
-  // Firebase Auth & Connectivity Init
+  // Firebase Auth & Connectivity Init (also completes signInWithRedirect returns)
   useEffect(() => {
     if (!isFirebaseConfigured) {
       setAuthReady(true);
@@ -413,6 +481,58 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     });
 
+    getRedirectResult(auth)
+      .then(async (result) => {
+        if (cancelled || !result?.user) return;
+        let pendingRole: string | null = null;
+        try {
+          pendingRole = sessionStorage.getItem(STORAGE_KEYS.PENDING_REDIRECT_ROLE);
+          sessionStorage.removeItem(STORAGE_KEYS.PENDING_REDIRECT_ROLE);
+        } catch {
+          // ignore
+        }
+
+        if (pendingRole === 'admin') {
+          if (
+            !result.user.emailVerified ||
+            result.user.email?.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+          ) {
+            await signOut(auth);
+            const msg = `Bu hesap (${result.user.email}) yetkili koro yöneticisi değil. Yetkili e-posta: ${BOOTSTRAPPED_ADMIN_EMAIL}`;
+            setCloudError(msg);
+            showToast('error', msg);
+            return;
+          }
+          try {
+            sessionStorage.setItem(STORAGE_KEYS.ADMIN_UNLOCKED, 'true');
+          } catch {
+            // ignore
+          }
+          setPinUnlocked(true);
+          showToast('success', 'Google Yönetici oturumu açıldı. Bulut senkronizasyonu aktif.');
+        } else if (pendingRole === 'student-link') {
+          if (!result.user.emailVerified) {
+            showToast('error', 'Google hesabınızın e-posta adresi doğrulanmamış.');
+            return;
+          }
+          setStudentSession((prev) =>
+            prev ? { ...prev, ownerUid: result.user.uid, syncedToCloud: true } : null
+          );
+          showToast('success', 'Google hesabınız bağlandı. Profiliniz senkronize edilmeye hazır.');
+        }
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        try {
+          sessionStorage.removeItem(STORAGE_KEYS.PENDING_REDIRECT_ROLE);
+        } catch {
+          // ignore
+        }
+        const translated = translateGoogleAuthError(error);
+        setCloudError(translated.message);
+        showToast('error', translated.message);
+      });
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
@@ -422,7 +542,7 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cancelled = true;
       unsubscribe();
     };
-  }, []);
+  }, [showToast]);
 
   // Real-time Songs Listener
   useEffect(() => {
@@ -1046,11 +1166,36 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const linkStudentWithGoogle = useCallback(async () => {
-    if (!isFirebaseConfigured || !studentSession) return;
-    const result = await signInWithPopup(auth, googleProvider);
-    const user = result.user;
+    if (!isFirebaseConfigured) {
+      throw new GoogleAuthError('Firebase yapılandırması bulunamadı.', false);
+    }
+    if (!studentSession) return;
+
+    let user: User;
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      user = result.user;
+    } catch (error) {
+      if (isPopupBlockedOrUnsupported(error)) {
+        if (isEmbeddedIframe()) {
+          throw new GoogleAuthError(
+            'Google ile giriş penceresi önizleme (iframe) içinde engellendi. Lütfen uygulamayı yeni sekmede açarak Google hesabınızı bağlayın.',
+            true
+          );
+        }
+        try {
+          sessionStorage.setItem(STORAGE_KEYS.PENDING_REDIRECT_ROLE, 'student-link');
+        } catch {
+          // ignore
+        }
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+      throw translateGoogleAuthError(error);
+    }
+
     if (!user.emailVerified) {
-      throw new Error('Google hesabınızın e-posta adresi doğrulanmamış.');
+      throw new GoogleAuthError('Google hesabınızın e-posta adresi doğrulanmamış.', false);
     }
 
     const existingLocal = localStudents.find((s) => s.id === studentSession.id);
@@ -1118,16 +1263,40 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const signInAdminWithGoogle = useCallback(async () => {
     if (!isFirebaseConfigured) {
-      throw new Error('Firebase yapılandırması bulunamadı.');
+      throw new GoogleAuthError('Firebase yapılandırması bulunamadı.', false);
     }
-    const result = await signInWithPopup(auth, googleProvider);
+
+    let user: User;
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      user = result.user;
+    } catch (error) {
+      if (isPopupBlockedOrUnsupported(error)) {
+        if (isEmbeddedIframe()) {
+          throw new GoogleAuthError(
+            'Google ile giriş penceresi önizleme (iframe) içinde engellendi. Google ile giriş için uygulamayı yeni sekmede açın.',
+            true
+          );
+        }
+        try {
+          sessionStorage.setItem(STORAGE_KEYS.PENDING_REDIRECT_ROLE, 'admin');
+        } catch {
+          // ignore
+        }
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+      throw translateGoogleAuthError(error);
+    }
+
     if (
-      !result.user.emailVerified ||
-      result.user.email?.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+      !user.emailVerified ||
+      user.email?.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
     ) {
       await signOut(auth);
-      throw new Error(
-        `Bu hesap (${result.user.email}) yetkili koro yöneticisi değil. Yetkili e-posta: ${BOOTSTRAPPED_ADMIN_EMAIL}`
+      throw new GoogleAuthError(
+        `Bu hesap (${user.email}) yetkili koro yöneticisi değil. Yetkili e-posta: ${BOOTSTRAPPED_ADMIN_EMAIL}`,
+        false
       );
     }
     sessionStorage.setItem(STORAGE_KEYS.ADMIN_UNLOCKED, 'true');
