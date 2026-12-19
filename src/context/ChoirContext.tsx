@@ -23,13 +23,13 @@ import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
+  checkFirebaseConnection,
   db,
   googleProvider,
   handleFirestoreError,
   isFirebaseConfigured,
   OperationType,
   storage,
-  testConnection,
 } from '../firebase';
 import {
   DEMO_ANNOUNCEMENTS,
@@ -350,14 +350,26 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    testConnection().then((ok) => setIsCloudConnected(ok));
+    let cancelled = false;
+    checkFirebaseConnection().then((res) => {
+      if (cancelled) return;
+      setIsCloudConnected(res.ok);
+      if (res.ok) {
+        setCloudError(null);
+      } else if (res.error) {
+        setCloudError(res.error);
+      }
+    });
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
     });
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   // Real-time Songs Listener
@@ -391,6 +403,7 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
         setCloudSongs(items);
         setIsCloudConnected(true);
+        setCloudError(null);
       },
       (error) => {
         try {

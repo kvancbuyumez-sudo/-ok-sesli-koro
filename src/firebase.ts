@@ -32,6 +32,11 @@ export interface FirestoreErrorInfo {
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'kvancbuyumez@gmail.com';
 
+const hasValidAppIdFormat = Boolean(
+  firebaseConfig?.appId &&
+    /^1:\d+:web:[a-f0-9]+$/i.test(firebaseConfig.appId.trim())
+);
+
 export const isFirebaseConfigured = Boolean(
   firebaseConfig &&
     firebaseConfig.projectId &&
@@ -45,7 +50,9 @@ let auth: Auth;
 let storage: FirebaseStorage;
 
 app = initializeApp(firebaseConfig);
-db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+db = firebaseConfig.firestoreDatabaseId
+  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+  : getFirestore(app);
 auth = getAuth(app);
 storage = getStorage(app);
 
@@ -80,16 +87,46 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<boolean> {
-  if (!isFirebaseConfigured) return false;
+export async function checkFirebaseConnection(): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  if (!isFirebaseConfigured) {
+    return { ok: false };
+  }
+
+  if (!hasValidAppIdFormat) {
+    const msg =
+      'Firebase yapılandırmasındaki appId formatı geçersiz görünüyor. Lütfen firebase-applet-config.json dosyasını kontrol edin.';
+    console.warn(msg);
+    return { ok: false, error: msg };
+  }
+
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
+    return { ok: true };
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Firebase bağlantısı çevrimdışı görünüyor. Lütfen yapılandırmayı kontrol edin.');
-      return false;
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    const lowerMsg = rawMsg.toLowerCase();
+
+    if (lowerMsg.includes('api key not valid') || lowerMsg.includes('api_key_invalid')) {
+      const msg =
+        'Firebase API anahtarı geçersiz. Lütfen firebase-applet-config.json dosyasındaki apiKey değerini kontrol edin.';
+      console.warn(msg, rawMsg);
+      return { ok: false, error: msg };
     }
-    return true;
+
+    if (lowerMsg.includes('the client is offline') || lowerMsg.includes('unavailable')) {
+      console.warn('Firestore bağlantısı geçici olarak çevrimdışı; yeniden bağlanma bekleniyor.');
+      return { ok: false };
+    }
+
+    // Any other response (e.g. permission-denied on test/connection) confirms Firestore server is reachable.
+    return { ok: true };
   }
+}
+
+export async function testConnection(): Promise<boolean> {
+  const result = await checkFirebaseConnection();
+  return result.ok;
 }
