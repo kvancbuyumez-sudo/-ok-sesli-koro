@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarCheck,
-  Check,
   CheckCircle2,
   CloudUpload,
   Edit3,
@@ -17,19 +16,20 @@ import {
   ShieldCheck,
   Trash2,
   Users,
-  X,
 } from 'lucide-react';
 import { useChoir } from '../context/ChoirContext';
 import { getTodayIsoDate } from '../demoData';
 import { BOOTSTRAPPED_ADMIN_EMAIL, isFirebaseConfigured } from '../firebase';
-import type { Announcement, AttendanceStatus, Song, VoiceGroup } from '../types';
+import type { Announcement, Song, VoiceGroup } from '../types';
 import { getSheetPreviewUrl, sanitizeMediaUrl } from '../utils/security';
+import { AdminAttendancePanel } from './AdminAttendancePanel';
 import { AdminSongEditor } from './AdminSongEditor';
 import { SchoolLogo } from './SchoolLogo';
 
 type DeleteConfirmTarget =
   | { kind: 'song'; id: string; title: string }
-  | { kind: 'announcement'; id: string; title: string };
+  | { kind: 'announcement'; id: string; title: string }
+  | { kind: 'attendance'; id: string; title: string };
 
 export const AdminDashboard: React.FC = () => {
   const {
@@ -44,12 +44,11 @@ export const AdminDashboard: React.FC = () => {
     songs,
     announcements,
     students,
-    attendance,
     deleteSong,
     seedDemoSongsToCloud,
     saveAnnouncement,
     deleteAnnouncement,
-    toggleAttendance,
+    deleteAttendanceSession,
     loadAttendanceForDate,
     getSongReadinessCounts,
     isCloudConnected,
@@ -277,13 +276,6 @@ export const AdminDashboard: React.FC = () => {
   const femaleCount = students.filter((s) => s.gender === 'Kız').length;
   const maleCount = students.filter((s) => s.gender === 'Erkek').length;
 
-  const dateAttendance = attendance[selectedDate] || {};
-  const voice1Students = students.filter((s) => s.voiceGroup === '1. Ses');
-  const voice2Students = students.filter((s) => s.voiceGroup === '2. Ses');
-
-  const presentCount = students.filter((s) => dateAttendance[s.id] === 'Var').length;
-  const absentCount = students.filter((s) => dateAttendance[s.id] === 'Yok').length;
-
   const handleSeedCloud = async () => {
     setSeedingMsg('');
     try {
@@ -300,8 +292,10 @@ export const AdminDashboard: React.FC = () => {
     try {
       if (deleteTarget.kind === 'song') {
         await deleteSong(deleteTarget.id);
-      } else {
+      } else if (deleteTarget.kind === 'announcement') {
         await deleteAnnouncement(deleteTarget.id);
+      } else {
+        await deleteAttendanceSession(deleteTarget.id);
       }
       setDeleteTarget(null);
     } catch {
@@ -357,7 +351,7 @@ export const AdminDashboard: React.FC = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-6 pb-24 md:pb-10 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 py-6 pb-28 md:pb-10 space-y-6">
       {/* Print-only dedicated sheet music container */}
       {printingSong && sanitizeMediaUrl(printingSong.sheetMusicUrl) && (
         <div className="hidden print-only print-sheet-container">
@@ -409,7 +403,11 @@ export const AdminDashboard: React.FC = () => {
               </div>
               <div>
                 <h3 id="delete-modal-title" className="text-lg font-bold text-slate-900 font-display">
-                  {deleteTarget.kind === 'song' ? 'Eseri Sil' : 'Duyuruyu Sil'}
+                  {deleteTarget.kind === 'song'
+                    ? 'Eseri Sil'
+                    : deleteTarget.kind === 'announcement'
+                      ? 'Duyuruyu Sil'
+                      : 'Yoklama Kaydını Sil'}
                 </h3>
                 <p className="text-sm text-slate-600 mt-1">
                   <strong>“{deleteTarget.title}”</strong> kalıcı olarak silinecektir. Bu işlem geri
@@ -851,128 +849,15 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: ATTENDANCE (YOKLAMA) */}
+      {/* TAB 3: WEEKLY CHOIR ATTENDANCE (HAFTALIK YOKLAMA) */}
       {activeTab === 'attendance' && (
-        <div className="space-y-5 no-print">
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <label htmlFor="att-date" className="text-sm font-bold text-[#0B2545]">
-                Prova Tarihi:
-              </label>
-              <input
-                id="att-date"
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-mono text-slate-900 focus:border-[#0B2545] focus:bg-white focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setSelectedDate(getTodayIsoDate())}
-                className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Bugün
-              </button>
-            </div>
-
-            <div className="flex items-center gap-4 text-sm font-mono tabular-nums">
-              <span className="text-emerald-700 font-semibold">Var: {presentCount}</span>
-              <span className="text-[#C8102E] font-semibold">Yok: {absentCount}</span>
-              <span className="text-slate-500">
-                Bekleyen: {Math.max(0, totalStudents - presentCount - absentCount)}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {(
-              [
-                { title: '1. Ses Grubu', list: voice1Students, accent: 'navy' },
-                { title: '2. Ses Grubu', list: voice2Students, accent: 'red' },
-              ] as const
-            ).map((group) => (
-              <div
-                key={group.title}
-                className="rounded-2xl bg-white border border-slate-200 overflow-hidden"
-              >
-                <div
-                  className={`px-5 py-3.5 border-b border-slate-200 flex items-center justify-between ${
-                    group.accent === 'navy' ? 'bg-[#0B2545]/5' : 'bg-[#C8102E]/5'
-                  }`}
-                >
-                  <h3
-                    className={`text-sm font-bold ${
-                      group.accent === 'navy' ? 'text-[#0B2545]' : 'text-[#9B0D24]'
-                    }`}
-                  >
-                    {group.title}
-                  </h3>
-                  <span className="text-xs font-mono tabular-nums text-slate-600">
-                    {group.list.length} Öğrenci
-                  </span>
-                </div>
-
-                {group.list.length === 0 ? (
-                  <p className="p-6 text-sm text-slate-500 text-center">
-                    Bu ses grubunda kayıtlı öğrenci yok.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-slate-100">
-                    {group.list.map((stu) => {
-                      const status: AttendanceStatus | undefined = dateAttendance[stu.id];
-                      return (
-                        <div
-                          key={stu.id}
-                          className="px-4 py-3 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 truncate">
-                              {stu.fullName}
-                            </p>
-                            <p className="text-xs text-slate-500 font-mono">
-                              No: {stu.schoolNumber} · {stu.className}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                toggleAttendance(selectedDate, stu.id, stu.voiceGroup, 'Var')
-                              }
-                              className={`min-h-[42px] min-w-[68px] inline-flex items-center justify-center gap-1 rounded-xl border text-xs font-bold transition ${
-                                status === 'Var'
-                                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Var</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                toggleAttendance(selectedDate, stu.id, stu.voiceGroup, 'Yok')
-                              }
-                              className={`min-h-[42px] min-w-[68px] inline-flex items-center justify-center gap-1 rounded-xl border text-xs font-bold transition ${
-                                status === 'Yok'
-                                  ? 'border-[#C8102E] bg-[#C8102E] text-white'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              <X className="w-3.5 h-3.5" />
-                              <span>Yok</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
+        <AdminAttendancePanel
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
+          onRequestDeleteSession={(dateStr, title) =>
+            setDeleteTarget({ kind: 'attendance', id: dateStr, title })
+          }
+        />
       )}
 
       {/* TAB 4: STUDENT DIRECTORY (ADMIN ONLY) */}

@@ -51,7 +51,7 @@ export const RepertoireListView: React.FC<RepertoireListViewProps> = ({
   }, [songs, search]);
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6 pb-24 md:pb-10 space-y-6">
+    <div className="max-w-5xl mx-auto px-4 py-6 pb-28 md:pb-10 space-y-6">
       {/* Announcements Board (Duyuru Panosu) */}
       {publishedAnnouncements.length > 0 && (
         <section

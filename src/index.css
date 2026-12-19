@@ -27,6 +27,15 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Lifted mobile bottom navigation offset to stay clear of bottom-right external badges (e.g., Netlify) */
+.mobile-bottom-nav-pos {
+  bottom: calc(2.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-sticky-bar-pos {
+  bottom: calc(7.15rem + env(safe-area-inset-bottom, 0px));
+}
+
 /* Clean print stylesheet for Sheet Music (Notayı Yazdır / PDF Çıktısı Al) */
 @media print {
   body {

@@ -149,7 +149,7 @@ const PortalShell: React.FC = () => {
       )}
 
       {/* Main Content */}
-      <main className="flex-1">
+      <main className="flex-1 pb-28 md:pb-0">
         {activeTab === 'admin' ? (
           <AdminDashboard />
         ) : activeTab === 'profile' ? (
@@ -185,45 +185,61 @@ const PortalShell: React.FC = () => {
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Tab Bar */}
+      {/* Mobile Floating Bottom Tab Bar (kept clear of bottom-right external badges & safe-area home indicator) */}
       <nav
         aria-label="Mobil Gezinme"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe no-print"
+        className="md:hidden fixed mobile-bottom-nav-pos left-3 right-3 max-w-sm mx-auto z-40 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-lg px-1.5 py-1.5 no-print"
       >
-        <div className="grid grid-cols-3 h-16 items-center">
+        <div className="grid grid-cols-3 gap-1 items-center">
           <button
             type="button"
             onClick={() => navigateTab('repertoire')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-1 transition ${
-              activeTab === 'repertoire' ? 'text-[#0B2545] font-semibold' : 'text-slate-500'
+            className={`min-h-[48px] min-w-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 transition ${
+              activeTab === 'repertoire'
+                ? 'bg-[#0B2545]/[0.07] text-[#0B2545] font-semibold'
+                : 'text-slate-600 hover:bg-slate-50'
             }`}
           >
-            <Music2 className={`w-5 h-5 ${activeTab === 'repertoire' ? 'text-[#C8102E]' : ''}`} />
-            <span className="text-[11px] tracking-tight">Repertuvar</span>
+            <Music2
+              className={`w-5 h-5 shrink-0 ${activeTab === 'repertoire' ? 'text-[#C8102E]' : ''}`}
+            />
+            <span className="text-[11px] leading-tight tracking-tight whitespace-nowrap">
+              Repertuvar
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => navigateTab('profile')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-1 transition ${
-              activeTab === 'profile' ? 'text-[#0B2545] font-semibold' : 'text-slate-500'
+            className={`min-h-[48px] min-w-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 transition ${
+              activeTab === 'profile'
+                ? 'bg-[#0B2545]/[0.07] text-[#0B2545] font-semibold'
+                : 'text-slate-600 hover:bg-slate-50'
             }`}
           >
-            <User className={`w-5 h-5 ${activeTab === 'profile' ? 'text-[#C8102E]' : ''}`} />
-            <span className="text-[11px] tracking-tight">
-              {studentSession ? 'Profilim' : 'Giriş / Kayıt'}
+            <User
+              className={`w-5 h-5 shrink-0 ${activeTab === 'profile' ? 'text-[#C8102E]' : ''}`}
+            />
+            <span className="text-[11px] leading-tight tracking-tight whitespace-nowrap">
+              {studentSession ? 'Profilim' : 'Giriş'}
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => navigateTab('admin')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-1 transition ${
-              activeTab === 'admin' ? 'text-[#0B2545] font-semibold' : 'text-slate-500'
+            className={`min-h-[48px] min-w-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 transition ${
+              activeTab === 'admin'
+                ? 'bg-[#0B2545]/[0.07] text-[#0B2545] font-semibold'
+                : 'text-slate-600 hover:bg-slate-50'
             }`}
           >
-            <Shield className={`w-5 h-5 ${activeTab === 'admin' ? 'text-[#C8102E]' : ''}`} />
-            <span className="text-[11px] tracking-tight">Yönetici</span>
+            <Shield
+              className={`w-5 h-5 shrink-0 ${activeTab === 'admin' ? 'text-[#C8102E]' : ''}`}
+            />
+            <span className="text-[11px] leading-tight tracking-tight whitespace-nowrap">
+              Yönetici
+            </span>
           </button>
         </div>
       </nav>

@@ -175,13 +175,25 @@
     },
     "AttendanceDate": {
       "title": "AttendanceDate",
-      "description": "Parent document for a choir rehearsal date.",
+      "description": "Admin-only full weekly choir rehearsal attendance record with status and note maps.",
       "type": "object",
       "properties": {
         "date": {
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
           "maxLength": 10
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "records": {
+          "type": "object",
+          "description": "Map of studentId to status ('present' | 'absent' | 'excused' | 'late')."
+        },
+        "notes": {
+          "type": "object",
+          "description": "Map of studentId to short optional attendance note."
         },
         "createdBy": {
           "type": "string",
@@ -196,11 +208,11 @@
           "format": "date-time"
         }
       },
-      "required": ["date", "createdBy", "createdAt", "updatedAt"]
+      "required": ["date", "title", "records", "notes", "createdBy", "createdAt", "updatedAt"]
     },
     "AttendanceEntry": {
       "title": "AttendanceEntry",
-      "description": "Individual student attendance status (Var/Yok) for a given rehearsal date.",
+      "description": "Legacy subcollection individual student attendance status for a given rehearsal date.",
       "type": "object",
       "properties": {
         "date": {
@@ -218,7 +230,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["Var", "Yok"]
+          "enum": ["present", "absent", "excused", "late", "Var", "Yok"]
         },
         "updatedBy": {
           "type": "string",
@@ -238,6 +250,66 @@
         "studentId",
         "voiceGroup",
         "status",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentAttendanceEntry": {
+      "title": "StudentAttendanceEntry",
+      "description": "Read-isolated per-student weekly attendance entry allowing students to read only their own history.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "voiceGroup": {
+          "type": "string",
+          "enum": ["1. Ses", "2. Ses"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["present", "absent", "excused", "late"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "date",
+        "title",
+        "studentId",
+        "ownerUid",
+        "voiceGroup",
+        "status",
+        "note",
         "updatedBy",
         "createdAt",
         "updatedAt"
@@ -330,11 +402,15 @@
     },
     "/attendance/{dateId}": {
       "schema": { "$ref": "#/entities/AttendanceDate" },
-      "description": "Rehearsal attendance session dates."
+      "description": "Admin-only full weekly rehearsal attendance documents with records and notes maps."
     },
     "/attendance/{dateId}/entries/{studentId}": {
       "schema": { "$ref": "#/entities/AttendanceEntry" },
-      "description": "Per-student attendance toggle (Var / Yok) for a specific date."
+      "description": "Legacy per-student attendance subcollection (admin only)."
+    },
+    "/attendanceEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/StudentAttendanceEntry" },
+      "description": "Read-isolated flat per-student attendance history (admin write, owner/admin read)."
     },
     "/announcements/{announcementId}": {
       "schema": { "$ref": "#/entities/Announcement" },

@@ -1,4 +1,4 @@
-import type { Announcement, AttendanceMap, Song, StudentRecord } from './types';
+import type { Announcement, AttendanceMap, AttendanceRecord, Song, StudentRecord } from './types';
 
 // Generate a clean sample sheet music SVG data URI for immediate preview & printing
 const SAMPLE_SHEET_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(`
@@ -259,24 +259,96 @@ export const DEMO_STUDENTS: StudentRecord[] = [
   },
 ];
 
-export function getTodayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+export function getIsoDateDaysAgo(daysAgo: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
-export const DEMO_ATTENDANCE: AttendanceMap = {
-  [getTodayIsoDate()]: {
-    'stu-101': 'Var',
-    'stu-102': 'Var',
-    'stu-103': 'Var',
-    'stu-104': 'Yok',
-    'stu-105': 'Var',
-    'stu-106': 'Var',
+export function getTodayIsoDate(): string {
+  return getIsoDateDaysAgo(0);
+}
+
+export const DEMO_ATTENDANCE_RECORDS: AttendanceRecord[] = [
+  {
+    id: getIsoDateDaysAgo(0),
+    date: getIsoDateDaysAgo(0),
+    title: 'Haftalık Koro Provası',
+    records: {
+      'stu-101': 'present',
+      'stu-102': 'present',
+      'stu-103': 'late',
+      'stu-104': 'absent',
+      'stu-105': 'present',
+      'stu-106': 'excused',
+    },
+    notes: {
+      'stu-103': '10 dk geç katıldı',
+      'stu-106': 'Sınav mazereti (veli bilgisi var)',
+    },
+    createdBy: 'demo-admin',
+    updatedAt: new Date().toISOString(),
   },
-};
+  {
+    id: getIsoDateDaysAgo(7),
+    date: getIsoDateDaysAgo(7),
+    title: 'Bahar Konseri Ek Çalışma',
+    records: {
+      'stu-101': 'present',
+      'stu-102': 'present',
+      'stu-103': 'present',
+      'stu-104': 'present',
+      'stu-105': 'excused',
+      'stu-106': 'present',
+    },
+    notes: {
+      'stu-105': 'Sağlık raporu',
+    },
+    createdBy: 'demo-admin',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: getIsoDateDaysAgo(14),
+    date: getIsoDateDaysAgo(14),
+    title: 'Haftalık Koro Provası',
+    records: {
+      'stu-101': 'present',
+      'stu-102': 'late',
+      'stu-103': 'present',
+      'stu-104': 'absent',
+      'stu-105': 'present',
+      'stu-106': 'present',
+    },
+    notes: {
+      'stu-102': 'Spor antrenmanı sonrası geldi',
+    },
+    createdBy: 'demo-admin',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: getIsoDateDaysAgo(21),
+    date: getIsoDateDaysAgo(21),
+    title: 'İki Sesli Armoni Okuması',
+    records: {
+      'stu-101': 'present',
+      'stu-102': 'present',
+      'stu-103': 'present',
+      'stu-104': 'present',
+      'stu-105': 'present',
+      'stu-106': 'absent',
+    },
+    notes: {},
+    createdBy: 'demo-admin',
+    updatedAt: new Date().toISOString(),
+  },
+];
+
+export const DEMO_ATTENDANCE: AttendanceMap = Object.fromEntries(
+  DEMO_ATTENDANCE_RECORDS.map((r) => [r.date, r.records])
+);
 
 export const DEMO_ANNOUNCEMENTS: Announcement[] = [
   {

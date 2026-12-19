@@ -449,7 +449,7 @@ export const SongRehearsalView: React.FC<SongRehearsalViewProps> = ({
         stageMode ? 'bg-black text-white' : 'bg-[#F8FAFC] text-slate-900'
       }`}
     >
-      <div className="max-w-5xl mx-auto px-4 py-5 pb-24 md:pb-10 space-y-6">
+      <div className="max-w-5xl mx-auto px-4 py-5 pb-28 md:pb-10 space-y-6">
         {/* Top Action Header */}
         <div
           className={`flex flex-wrap items-center justify-between gap-3 border-b pb-4 no-print ${

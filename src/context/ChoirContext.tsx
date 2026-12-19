@@ -9,6 +9,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -33,23 +34,28 @@ import {
 import {
   DEMO_ANNOUNCEMENTS,
   DEMO_ATTENDANCE,
+  DEMO_ATTENDANCE_RECORDS,
   DEMO_SONGS,
   DEMO_STUDENTS,
   getTodayIsoDate,
 } from '../demoData';
-import type {
-  Announcement,
-  AttendanceMap,
-  AttendanceStatus,
-  Gender,
-  LyricBlock,
-  SheetMusicType,
-  Song,
-  SongReadinessRecord,
-  StudentRecord,
-  StudentSession,
-  ToastMessage,
-  VoiceGroup,
+import {
+  normalizeAttendanceStatus,
+  type Announcement,
+  type AttendanceMap,
+  type AttendanceRecord,
+  type AttendanceStatus,
+  type Gender,
+  type LyricBlock,
+  type SheetMusicType,
+  type Song,
+  type SongReadinessRecord,
+  type StudentAttendanceEntry,
+  type StudentAttendanceSummary,
+  type StudentRecord,
+  type StudentSession,
+  type ToastMessage,
+  type VoiceGroup,
 } from '../types';
 import {
   generateSalt,
@@ -66,6 +72,7 @@ const STORAGE_KEYS = {
   LOCAL_ANNOUNCEMENTS: 'koroportali_announcements_local_v1',
   LOCAL_READINESS: 'koroportali_readiness_local_v1',
   LOCAL_ATTENDANCE: 'koroportali_attendance_local_v1',
+  LOCAL_ATTENDANCE_RECORDS: 'koroportali_attendance_records_v2',
   ADMIN_PIN_CRED: 'koroportali_admin_pin_v1',
   ADMIN_UNLOCKED: 'koroportali_admin_unlocked_v1',
 };
@@ -106,6 +113,13 @@ export interface AnnouncementInput {
   published: boolean;
 }
 
+export interface SaveAttendanceInput {
+  date: string;
+  title: string;
+  records: Record<string, AttendanceStatus>;
+  notes: Record<string, string>;
+}
+
 interface ChoirContextValue {
   authReady: boolean;
   firebaseUser: User | null;
@@ -118,6 +132,8 @@ interface ChoirContextValue {
   announcements: Announcement[];
   students: StudentRecord[];
   attendance: AttendanceMap;
+  attendanceRecords: AttendanceRecord[];
+  studentAttendanceEntries: StudentAttendanceEntry[];
   cloudError: string | null;
   toast: ToastMessage | null;
 
@@ -155,6 +171,9 @@ interface ChoirContextValue {
     voiceGroup: VoiceGroup,
     status: AttendanceStatus
   ) => Promise<void>;
+  saveAttendanceSession: (input: SaveAttendanceInput) => Promise<void>;
+  deleteAttendanceSession: (dateStr: string) => Promise<void>;
+  getStudentAttendanceSummary: (studentId: string) => StudentAttendanceSummary;
   loadAttendanceForDate: (dateStr: string) => void;
 
   // Readiness ("Çalıştım / Hazırım")
@@ -222,7 +241,12 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [localAttendance, setLocalAttendance] = useState<AttendanceMap>(() =>
     safeReadJson<AttendanceMap>(STORAGE_KEYS.LOCAL_ATTENDANCE, DEMO_ATTENDANCE)
   );
+  const [localAttendanceRecords, setLocalAttendanceRecords] = useState<AttendanceRecord[]>(() =>
+    safeReadJson<AttendanceRecord[]>(STORAGE_KEYS.LOCAL_ATTENDANCE_RECORDS, DEMO_ATTENDANCE_RECORDS)
+  );
   const [cloudAttendance, setCloudAttendance] = useState<AttendanceMap>({});
+  const [cloudAttendanceRecords, setCloudAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [cloudAttendanceEntries, setCloudAttendanceEntries] = useState<StudentAttendanceEntry[]>([]);
   const [watchedAttendanceDate, setWatchedAttendanceDate] = useState<string>(getTodayIsoDate());
 
   const [adminPinCred, setAdminPinCred] = useState<AdminPinCredential | null>(() =>
@@ -306,6 +330,17 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // ignore
     }
   }, [localAttendance]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.LOCAL_ATTENDANCE_RECORDS,
+        JSON.stringify(localAttendanceRecords)
+      );
+    } catch {
+      // ignore
+    }
+  }, [localAttendanceRecords]);
 
   // Firebase Auth & Connectivity Init
   useEffect(() => {
@@ -497,7 +532,80 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => unsubscribe();
   }, [authReady, firebaseUser, isCloudAdmin]);
 
-  // Real-time Attendance Listener (Strictly Admin Only)
+  // Real-time Attendance Records Listener (Admin Only - full rehearsal maps)
+  useEffect(() => {
+    if (!authReady || !isFirebaseConfigured || !isCloudAdmin) {
+      setCloudAttendanceRecords([]);
+      return;
+    }
+
+    const q = query(collection(db, 'attendance'), limit(60));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const items: AttendanceRecord[] = [];
+        snapshot.docs.forEach((d) => {
+          const data = d.data();
+          const dateVal = String(data.date || d.id);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) return;
+
+          const rawRecords = (data.records && typeof data.records === 'object'
+            ? data.records
+            : {}) as Record<string, unknown>;
+          const normalizedRecords: Record<string, AttendanceStatus> = {};
+          Object.entries(rawRecords).forEach(([stuId, val]) => {
+            const st = normalizeAttendanceStatus(val);
+            if (st) normalizedRecords[stuId] = st;
+          });
+
+          const rawNotes = (data.notes && typeof data.notes === 'object'
+            ? data.notes
+            : {}) as Record<string, unknown>;
+          const normalizedNotes: Record<string, string> = {};
+          Object.entries(rawNotes).forEach(([stuId, val]) => {
+            if (typeof val === 'string' && val.trim()) {
+              normalizedNotes[stuId] = val.trim();
+            }
+          });
+
+          const updatedAt = data.updatedAt?.toDate
+            ? data.updatedAt.toDate().toISOString()
+            : undefined;
+
+          items.push({
+            id: d.id,
+            date: dateVal,
+            title: String(data.title || 'Haftalık Koro Provası'),
+            records: normalizedRecords,
+            notes: normalizedNotes,
+            createdBy: String(data.createdBy || ''),
+            updatedAt,
+          });
+        });
+
+        items.sort((a, b) => b.date.localeCompare(a.date));
+        setCloudAttendanceRecords(items);
+
+        // Also keep legacy cloudAttendance map hydrated
+        const nextMap: AttendanceMap = {};
+        items.forEach((rec) => {
+          nextMap[rec.date] = rec.records;
+        });
+        setCloudAttendance((prev) => ({ ...prev, ...nextMap }));
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'attendance');
+        } catch (err) {
+          setCloudError(err instanceof Error ? err.message : 'Yoklama oturumları okunamadı.');
+        }
+      }
+    );
+
+    return () => unsubscribe();
+  }, [authReady, isCloudAdmin]);
+
+  // Real-time Legacy Attendance Entries Listener (Admin Only, fallback for older date docs)
   useEffect(() => {
     if (!authReady || !isFirebaseConfigured || !isCloudAdmin || !watchedAttendanceDate) {
       return;
@@ -509,15 +617,19 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
+        if (snapshot.empty) return;
         const dayMap: Record<string, AttendanceStatus> = {};
         snapshot.docs.forEach((d) => {
           const data = d.data();
-          const st = data.status === 'Yok' ? 'Yok' : 'Var';
-          dayMap[d.id] = st;
+          const st = normalizeAttendanceStatus(data.status);
+          if (st) dayMap[d.id] = st;
         });
         setCloudAttendance((prev) => ({
           ...prev,
-          [watchedAttendanceDate]: dayMap,
+          [watchedAttendanceDate]: {
+            ...(prev[watchedAttendanceDate] || {}),
+            ...dayMap,
+          },
         }));
       },
       (error) => {
@@ -531,6 +643,55 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     return () => unsubscribe();
   }, [authReady, isCloudAdmin, watchedAttendanceDate]);
+
+  // Real-time Student Attendance Entries Listener (Read-isolated: Student reads ONLY own entries)
+  useEffect(() => {
+    if (!authReady || !isFirebaseConfigured || !firebaseUser || !firebaseUser.emailVerified) {
+      setCloudAttendanceEntries([]);
+      return;
+    }
+
+    const entriesQuery = isCloudAdmin
+      ? query(collection(db, 'attendanceEntries'), limit(500))
+      : query(
+          collection(db, 'attendanceEntries'),
+          where('ownerUid', '==', firebaseUser.uid),
+          limit(80)
+        );
+
+    const unsubscribe = onSnapshot(
+      entriesQuery,
+      (snapshot) => {
+        const items: StudentAttendanceEntry[] = [];
+        snapshot.docs.forEach((d) => {
+          const data = d.data();
+          const st = normalizeAttendanceStatus(data.status);
+          if (!st) return;
+          items.push({
+            id: d.id,
+            date: String(data.date || ''),
+            title: String(data.title || 'Haftalık Koro Provası'),
+            studentId: String(data.studentId || ''),
+            ownerUid: String(data.ownerUid || ''),
+            voiceGroup: (data.voiceGroup as VoiceGroup) || '1. Ses',
+            status: st,
+            note: String(data.note || ''),
+          });
+        });
+        items.sort((a, b) => b.date.localeCompare(a.date));
+        setCloudAttendanceEntries(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'attendanceEntries');
+        } catch (err) {
+          setCloudError(err instanceof Error ? err.message : 'Yoklama geçmişi okunamadı.');
+        }
+      }
+    );
+
+    return () => unsubscribe();
+  }, [authReady, firebaseUser, isCloudAdmin]);
 
   // Merged Songs
   const songs = useMemo(() => {
@@ -566,12 +727,48 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return Array.from(byId.values());
   }, [isAdminUnlocked, localStudents, cloudStudents]);
 
-  const attendance = useMemo(() => {
-    return {
-      ...localAttendance,
-      ...cloudAttendance,
-    };
-  }, [localAttendance, cloudAttendance]);
+  // Merged Attendance Records (Admin views cloud + local fallback sorted newest first)
+  const attendanceRecords = useMemo<AttendanceRecord[]>(() => {
+    const byDate = new Map<string, AttendanceRecord>();
+    localAttendanceRecords.forEach((r) => {
+      if (!r || !r.date) return;
+      const cleanRecords: Record<string, AttendanceStatus> = {};
+      Object.entries(r.records || {}).forEach(([k, v]) => {
+        const st = normalizeAttendanceStatus(v);
+        if (st) cleanRecords[k] = st;
+      });
+      byDate.set(r.date, {
+        ...r,
+        id: r.date,
+        title: r.title || 'Haftalık Koro Provası',
+        records: cleanRecords,
+        notes: r.notes || {},
+      });
+    });
+    cloudAttendanceRecords.forEach((r) => {
+      byDate.set(r.date, r);
+    });
+    return Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
+  }, [localAttendanceRecords, cloudAttendanceRecords]);
+
+  const attendance = useMemo<AttendanceMap>(() => {
+    const map: AttendanceMap = {};
+    Object.entries(localAttendance).forEach(([dateStr, day]) => {
+      const normalizedDay: Record<string, AttendanceStatus> = {};
+      Object.entries(day || {}).forEach(([stuId, raw]) => {
+        const st = normalizeAttendanceStatus(raw);
+        if (st) normalizedDay[stuId] = st;
+      });
+      map[dateStr] = normalizedDay;
+    });
+    attendanceRecords.forEach((rec) => {
+      map[rec.date] = { ...(map[rec.date] || {}), ...rec.records };
+    });
+    Object.entries(cloudAttendance).forEach(([dateStr, day]) => {
+      map[dateStr] = { ...(map[dateStr] || {}), ...day };
+    });
+    return map;
+  }, [localAttendance, attendanceRecords, cloudAttendance]);
 
   const registerStudent = useCallback(
     async (input: RegisterStudentInput) => {
@@ -1179,51 +1376,242 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [isCloudAdmin, showToast]
   );
 
+  const saveAttendanceSession = useCallback(
+    async (input: SaveAttendanceInput) => {
+      const dateStr = input.date.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        const msg = 'Lütfen geçerli bir prova tarihi seçin.';
+        showToast('warning', msg);
+        throw new Error(msg);
+      }
+
+      const cleanTitle = (input.title || '').trim().slice(0, 120) || 'Haftalık Koro Provası';
+      const cleanRecords: Record<string, AttendanceStatus> = {};
+      Object.entries(input.records || {}).forEach(([stuId, raw]) => {
+        const st = normalizeAttendanceStatus(raw);
+        if (st && stuId) cleanRecords[stuId] = st;
+      });
+      const cleanNotes: Record<string, string> = {};
+      Object.entries(input.notes || {}).forEach(([stuId, note]) => {
+        const trimmed = (note || '').trim().slice(0, 200);
+        if (trimmed && cleanRecords[stuId]) {
+          cleanNotes[stuId] = trimmed;
+        }
+      });
+
+      const nextRecord: AttendanceRecord = {
+        id: dateStr,
+        date: dateStr,
+        title: cleanTitle,
+        records: cleanRecords,
+        notes: cleanNotes,
+        createdBy: firebaseUser?.uid || 'local-admin',
+        updatedAt: new Date().toISOString(),
+      };
+
+      // Update local state right away
+      setLocalAttendanceRecords((prev) => {
+        const others = prev.filter((r) => r.date !== dateStr);
+        return [nextRecord, ...others].sort((a, b) => b.date.localeCompare(a.date));
+      });
+      setLocalAttendance((prev) => ({
+        ...prev,
+        [dateStr]: cleanRecords,
+      }));
+
+      if (isFirebaseConfigured && isCloudAdmin && firebaseUser) {
+        const path = `attendance/${dateStr}`;
+        try {
+          const existingEntriesSnap = await getDocs(
+            query(
+              collection(db, 'attendanceEntries'),
+              where('date', '==', dateStr),
+              limit(250)
+            )
+          );
+          const existingEntryIds = new Set(existingEntriesSnap.docs.map((d) => d.id));
+
+          const batch = writeBatch(db);
+          const dateRef = doc(db, 'attendance', dateStr);
+          const dateExists = cloudAttendanceRecords.some((r) => r.id === dateStr);
+
+          if (dateExists) {
+            batch.update(dateRef, {
+              title: cleanTitle,
+              records: cleanRecords,
+              notes: cleanNotes,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.set(dateRef, {
+              date: dateStr,
+              title: cleanTitle,
+              records: cleanRecords,
+              notes: cleanNotes,
+              createdBy: firebaseUser.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          // Mirror per-student read-isolated entries
+          Object.entries(cleanRecords).forEach(([studentId, status]) => {
+            const stu = students.find((s) => s.id === studentId);
+            if (!stu) return;
+            const entryId = `${dateStr}__${studentId}`;
+            const entryRef = doc(db, 'attendanceEntries', entryId);
+            const note = cleanNotes[studentId] || '';
+
+            if (existingEntryIds.has(entryId)) {
+              batch.update(entryRef, {
+                title: cleanTitle,
+                voiceGroup: stu.voiceGroup,
+                status,
+                note,
+                updatedBy: firebaseUser.uid,
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              batch.set(entryRef, {
+                date: dateStr,
+                title: cleanTitle,
+                studentId,
+                ownerUid: stu.ownerUid || `local-${studentId}`,
+                voiceGroup: stu.voiceGroup,
+                status,
+                note,
+                updatedBy: firebaseUser.uid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          });
+
+          await batch.commit();
+          showToast('success', 'Yoklama buluta kaydedildi.');
+        } catch (error) {
+          showToast('error', 'Yoklama buluta kaydedilirken hata oluştu.');
+          handleFirestoreError(error, OperationType.WRITE, path);
+        }
+      } else if (isFirebaseConfigured && !isCloudAdmin) {
+        showToast(
+          'warning',
+          'Yoklama bu cihazda kaydedildi. Buluta kaydetmek için Google Yönetici hesabıyla giriş yapmalısınız.'
+        );
+      } else {
+        showToast('success', 'Yoklama kaydedildi.');
+      }
+    },
+    [cloudAttendanceRecords, firebaseUser, isCloudAdmin, showToast, students]
+  );
+
+  const deleteAttendanceSession = useCallback(
+    async (dateStr: string) => {
+      if (isFirebaseConfigured && !isCloudAdmin) {
+        const msg = 'Yoklamayı buluttan silmek için Google Yönetici hesabıyla giriş yapmalısınız.';
+        showToast('warning', msg);
+        throw new Error(msg);
+      }
+
+      if (isFirebaseConfigured && isCloudAdmin) {
+        const path = `attendance/${dateStr}`;
+        try {
+          const entriesSnap = await getDocs(
+            query(collection(db, 'attendanceEntries'), where('date', '==', dateStr), limit(250))
+          );
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'attendance', dateStr));
+          entriesSnap.docs.forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+        } catch (error) {
+          showToast('error', 'Yoklama kaydı silinemedi.');
+          handleFirestoreError(error, OperationType.DELETE, path);
+        }
+      }
+
+      setLocalAttendanceRecords((prev) => prev.filter((r) => r.date !== dateStr));
+      setLocalAttendance((prev) => {
+        const next = { ...prev };
+        delete next[dateStr];
+        return next;
+      });
+      setCloudAttendance((prev) => {
+        const next = { ...prev };
+        delete next[dateStr];
+        return next;
+      });
+      showToast('success', 'Yoklama kaydı silindi.');
+    },
+    [isCloudAdmin, showToast]
+  );
+
   const toggleAttendance = useCallback(
     async (
       dateStr: string,
       studentId: string,
-      voiceGroup: VoiceGroup,
+      _voiceGroup: VoiceGroup,
       status: AttendanceStatus
     ) => {
-      setLocalAttendance((prev) => ({
-        ...prev,
-        [dateStr]: {
-          ...(prev[dateStr] || {}),
+      const existingRec = attendanceRecords.find((r) => r.date === dateStr);
+      await saveAttendanceSession({
+        date: dateStr,
+        title: existingRec?.title || 'Haftalık Koro Provası',
+        records: {
+          ...(existingRec?.records || {}),
           [studentId]: status,
         },
-      }));
-
-      if (isFirebaseConfigured && isCloudAdmin && firebaseUser) {
-        const dateDocPath = `attendance/${dateStr}`;
-        const entryPath = `attendance/${dateStr}/entries/${studentId}`;
-        try {
-          await setDoc(
-            doc(db, 'attendance', dateStr),
-            {
-              date: dateStr,
-              createdBy: firebaseUser.uid,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true }
-          );
-          await setDoc(doc(db, 'attendance', dateStr, 'entries', studentId), {
-            date: dateStr,
-            studentId,
-            voiceGroup,
-            status,
-            updatedBy: firebaseUser.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } catch (error) {
-          showToast('error', 'Yoklama buluta kaydedilemedi.');
-          handleFirestoreError(error, OperationType.WRITE, `${dateDocPath} | ${entryPath}`);
-        }
-      }
+        notes: existingRec?.notes || {},
+      });
     },
-    [firebaseUser, isCloudAdmin, showToast]
+    [attendanceRecords, saveAttendanceSession]
+  );
+
+  const getStudentAttendanceSummary = useCallback(
+    (studentId: string): StudentAttendanceSummary => {
+      const byDate = new Map<string, StudentAttendanceEntry>();
+
+      // Local records (works offline and for demo/local-only accounts)
+      attendanceRecords.forEach((rec) => {
+        const st = rec.records[studentId];
+        if (!st) return;
+        byDate.set(rec.date, {
+          id: `${rec.date}__${studentId}`,
+          date: rec.date,
+          title: rec.title || 'Haftalık Koro Provası',
+          studentId,
+          ownerUid: studentSession?.ownerUid || '',
+          voiceGroup: studentSession?.voiceGroup || '1. Ses',
+          status: st,
+          note: rec.notes?.[studentId] || '',
+        });
+      });
+
+      // Cloud read-isolated entries override local entries when present
+      cloudAttendanceEntries.forEach((entry) => {
+        if (entry.studentId === studentId) {
+          byDate.set(entry.date, entry);
+        }
+      });
+
+      const sorted = Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
+      const total = sorted.length;
+      const present = sorted.filter((e) => e.status === 'present').length;
+      const absent = sorted.filter((e) => e.status === 'absent').length;
+      const excused = sorted.filter((e) => e.status === 'excused').length;
+      const late = sorted.filter((e) => e.status === 'late').length;
+      const attendanceRate = total > 0 ? Math.round(((present + late) / total) * 100) : 0;
+
+      return {
+        total,
+        present,
+        absent,
+        excused,
+        late,
+        attendanceRate,
+        recentRecords: sorted.slice(0, 4),
+      };
+    },
+    [attendanceRecords, cloudAttendanceEntries, studentSession]
   );
 
   const loadAttendanceForDate = useCallback((dateStr: string) => {
@@ -1330,6 +1718,8 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     announcements,
     students,
     attendance,
+    attendanceRecords,
+    studentAttendanceEntries: cloudAttendanceEntries,
     cloudError,
     toast,
     registerStudent,
@@ -1349,6 +1739,9 @@ export const ChoirProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     saveAnnouncement,
     deleteAnnouncement,
     toggleAttendance,
+    saveAttendanceSession,
+    deleteAttendanceSession,
+    getStudentAttendanceSummary,
     loadAttendanceForDate,
     toggleSongReady,
     isSongReadyForCurrentStudent,

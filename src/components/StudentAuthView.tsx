@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  CalendarCheck,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -9,7 +10,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useChoir } from '../context/ChoirContext';
-import type { Gender, VoiceGroup } from '../types';
+import { ATTENDANCE_STATUS_META, type Gender, type VoiceGroup } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 
 interface StudentAuthViewProps {
@@ -473,6 +474,7 @@ export const StudentProfileView: React.FC = () => {
     updateStudentProfile,
     changeStudentPassword,
     linkStudentWithGoogle,
+    getStudentAttendanceSummary,
     isCloudConnected,
   } = useChoir();
 
@@ -538,8 +540,10 @@ export const StudentProfileView: React.FC = () => {
     }
   };
 
+  const attendanceSummary = getStudentAttendanceSummary(studentSession.id);
+
   return (
-    <div className="max-w-3xl mx-auto px-4 py-6 pb-24 md:pb-10 space-y-6">
+    <div className="max-w-3xl mx-auto px-4 py-6 pb-28 md:pb-10 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <h1 className="text-2xl font-bold text-[#0B2545] font-display">{studentSession.fullName}</h1>
@@ -596,6 +600,107 @@ export const StudentProfileView: React.FC = () => {
           <span>Profiliniz bulut hesabınızla senkronize durumda.</span>
         </div>
       )}
+
+      {/* Read-Only Student Attendance Summary */}
+      <section
+        aria-label="Katılım ve Devamsızlık Özeti"
+        className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarCheck className="w-5 h-5 text-[#C8102E] shrink-0" />
+            <h2 className="text-base font-bold text-[#0B2545]">
+              Katılım / Devamsızlık Özeti
+            </h2>
+          </div>
+          <span className="text-xs text-slate-500">Salt Okunur</span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-3">
+            <p className="text-xs font-medium text-slate-500">Toplam Prova</p>
+            <p className="text-xl font-bold font-mono tabular-nums text-[#0B2545] mt-0.5">
+              {attendanceSummary.total}
+            </p>
+          </div>
+          <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3">
+            <p className="text-xs font-semibold text-emerald-800">Katıldığı</p>
+            <p className="text-xl font-bold font-mono tabular-nums text-emerald-700 mt-0.5">
+              {attendanceSummary.present + attendanceSummary.late}
+            </p>
+          </div>
+          <div className="rounded-xl bg-rose-50/70 border border-rose-200 p-3">
+            <p className="text-xs font-semibold text-[#9B0D24]">Devamsızlık</p>
+            <p className="text-xl font-bold font-mono tabular-nums text-[#C8102E] mt-0.5">
+              {attendanceSummary.absent}
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#0B2545]/5 border border-[#0B2545]/20 p-3">
+            <p className="text-xs font-semibold text-[#0B2545]">Katılım Oranı</p>
+            <p className="text-xl font-bold font-mono tabular-nums text-[#0B2545] mt-0.5">
+              %{attendanceSummary.attendanceRate}
+            </p>
+          </div>
+        </div>
+
+        {(attendanceSummary.excused > 0 || attendanceSummary.late > 0) && (
+          <p className="text-xs text-slate-600 font-mono tabular-nums">
+            Detay: {attendanceSummary.present} Geldi · {attendanceSummary.late} Geç ·{' '}
+            {attendanceSummary.excused} İzinli · {attendanceSummary.absent} Gelmedi
+          </p>
+        )}
+
+        <div className="border-t border-slate-100 pt-4 space-y-2.5">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Son 4 Haftalık Yoklama Durumu
+          </h3>
+
+          {attendanceSummary.recentRecords.length === 0 ? (
+            <p className="text-xs sm:text-sm text-slate-500 py-3">
+              Henüz size ait kayıtlı bir yoklama bulunmuyor.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {attendanceSummary.recentRecords.map((rec) => {
+                const meta = ATTENDANCE_STATUS_META[rec.status];
+                const parts = rec.date.split('-');
+                const formattedDate =
+                  parts.length === 3
+                    ? new Date(
+                        Number(parts[0]),
+                        Number(parts[1]) - 1,
+                        Number(parts[2])
+                      ).toLocaleDateString('tr-TR', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })
+                    : rec.date;
+                return (
+                  <div
+                    key={rec.id}
+                    className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 truncate">{rec.title}</p>
+                      <p className="text-xs text-slate-500 font-mono">{formattedDate}</p>
+                      {rec.note && (
+                        <p className="text-xs text-slate-600 mt-0.5 italic">{rec.note}</p>
+                      )}
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold shrink-0 ${meta.badgeClass}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
+                      <span>{meta.label}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Profile Form */}
